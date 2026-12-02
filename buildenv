@@ -10,12 +10,16 @@ tmp_dir='/tmp/buildenv'
 bootstrap_image='alpine:latest'
 base_image='buildenv_base'
 
+function container_name_prefix() {
+	printf 'buildenv_%s_' "$(id -nu)"
+}
+
 # find container id based on it's name
 # $1: container name
 # return: container id or empty string
 function find_container_id() {
 	local container_name=$1
-	local container_id=$(docker ps -a -q -f "name=^$container_name$")
+	local container_id=$(docker ps -a -q -f "name=^${container_name//./\\.}$")
 	echo $container_id
 }
 
@@ -30,8 +34,7 @@ function start_container() {
 	local project_name=$2
 	local extra_options=$3
 	shift 3
-	local username=$(id -nu)
-	local container_name="${username}_${project_name}"
+	local container_name="$(container_name_prefix)$project_name"
 	# Keep the existing whitespace-separated syntax for optional arguments.
 	local -a options=() run_cmd=()
 	IFS=$' \t\n' read -r -d '' -a options < <(printf '%s\0' "$extra_options")
@@ -43,7 +46,7 @@ function start_container() {
 		--env container=docker
 		--mount type=bind,source=/sys/power,target=/sys/power,readonly
 		"$docker_image" "$DISTRO_INIT")
-	local container_id=$(find_container_id $container_name)
+	local container_id=$(find_container_id "$container_name")
 	if [ "x$container_id" == "x" ]; then
 		echo "create container $container_name now"
 		container_id=$("${run_cmd[@]}")
@@ -51,7 +54,7 @@ function start_container() {
 			echo "failed to create container $container_name"
 			exit -1
 		fi
-		container_id=$(find_container_id $container_name)
+		container_id=$(find_container_id "$container_name")
 		echo "container $container_name:$container_id is created"
 	else
 		echo "container $container_name:$container_id exists, just start it"
@@ -65,9 +68,8 @@ function start_container() {
 function stop_container() {
 	echo 'stop container'
 	local project_name=$1
-	local username=$(id -nu)
-	local container_name="${username}_${project_name}"
-	local container_id=$(find_container_id $container_name)
+	local container_name="$(container_name_prefix)$project_name"
+	local container_id=$(find_container_id "$container_name")
 	if [ "x$container_id" == "x" ]; then
 		echo "container $container_name does not exist, exit"
 		return -1
@@ -78,14 +80,19 @@ function stop_container() {
 }
 
 function list_container() {
-	local data="Project:Distro:Version:ContainerID:Status\n"
-	while read -r name id status
+	local prefix=$(container_name_prefix)
+	local containers container_name project_name id status row
+	local data=$'Project\tDistro\tVersion\tContainerID\tStatus\n'
+	containers=$(docker ps -a -f "name=^${prefix//./\\.}" --format '{{.Names}}\t{{.ID}}\t{{.Status}}') || return 1
+	while IFS=$'\t' read -r container_name id status
 	do
-		project_name=${name#"$(id -nu)_"}
-		load_project_metadata $project_name
-		data="$data$project_name:$DISTRO_NAME:$DISTRO_VERSION:$id:$status\n"
-	done <<< $(docker ps -a -f "name=^${username}" --format "{{.Names}}\t{{.ID}}\t{{.Status}}")
-	printf "$data" | column -t -s:
+		project_name=${container_name#"$prefix"}
+		[ "$project_name" != "$container_name" ] && [ -f "$config_path/$project_name" ] || continue
+		load_project_metadata "$project_name"
+		printf -v row '%s\t%s\t%s\t%s\t%s\n' "$project_name" "$DISTRO_NAME" "$DISTRO_VERSION" "$id" "$status"
+		data+=$row
+	done <<< "$containers"
+	printf '%s' "$data" | column -t -s $'\t'
 }
 
 function show_help() {

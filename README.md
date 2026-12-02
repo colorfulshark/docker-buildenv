@@ -99,7 +99,8 @@ For all images, Docker provides `/etc/resolv.conf` when the container is created
 buildenv start my-project
 ```
 
-Now you are there!
+Docker names each project container `buildenv_<user>_<project>`, for example
+`buildenv_alice_my-project`.
 
 New containers mount `/tmp` as a writable tmpfs with mode `1777` and execution
 enabled for build tools. Its contents are discarded when the container stops.
