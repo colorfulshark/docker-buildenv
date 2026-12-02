@@ -132,6 +132,14 @@ before starting them with the laptop lid closed. A plain `start` reuses an exist
 container's original mounts and environment. Restart preserves the persistent
 rootfs.
 
+Every `start` also sets `container=docker` in `/etc/environment` for PAM login
+sessions and `/etc/profile.d/buildenv.sh` for sh/bash login shells, including SSH
+logins by newly created users. Other entries in `/etc/environment` are preserved.
+Existing rootfs installations receive this update on their next `buildenv start
+my-project`; reconnect SSH sessions afterward. Non-login SSH commands rely on PAM
+loading `/etc/environment`; without PAM, configure the SSH server's session
+environment separately (for OpenSSH, `SetEnv container=docker`).
+
 You can also just execute buildenv for help.
 
 To edit advanced settings, open the generated configuration:

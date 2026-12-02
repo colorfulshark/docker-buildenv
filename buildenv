@@ -58,9 +58,35 @@ function start_container() {
 		echo "container $container_name:$container_id is created"
 	else
 		echo "container $container_name:$container_id exists, just start it"
-		docker start $container_id > /dev/null
+		docker start $container_id > /dev/null || return 1
+	fi
+	# SSH/login reconstruct the user's environment instead of inheriting Docker's.
+	# Run on every start so existing persistent rootfs installations are updated.
+	if ! docker exec --user 0 "$container_id" /bin/sh -c "$(login_environment_script)"; then
+		echo "failed to configure login environment for $container_name" >&2
+		return 1
 	fi
 	docker exec -it -w /root "$container_id" "${DISTRO_SHELL:-/bin/bash}"
+}
+
+# PAM reads /etc/environment; profile.d also covers sh/bash logins without PAM.
+function login_environment_script() {
+	cat <<'LOGIN_ENVIRONMENT'
+set -eu
+umask 022
+environment=$(mktemp /etc/.buildenv-environment.XXXXXX)
+trap 'rm -f -- "$environment"' EXIT HUP INT TERM
+if [ -e /etc/environment ]; then
+	awk '!/^[[:space:]]*(export[[:space:]]+)?container[[:space:]]*=/' /etc/environment > "$environment"
+fi
+printf '%s\n' 'container=docker' >> "$environment"
+if ! cmp -s "$environment" /etc/environment; then
+	cat "$environment" > /etc/environment
+fi
+mkdir -p /etc/profile.d
+printf '%s\n' '# Managed by buildenv for login shells.' 'export container=docker' > /etc/profile.d/buildenv.sh
+chmod 644 /etc/profile.d/buildenv.sh
+LOGIN_ENVIRONMENT
 }
 
 # stop the container
