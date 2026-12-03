@@ -102,6 +102,13 @@ buildenv start my-project
 Docker names each project container `buildenv_<user>_<project>`, for example
 `buildenv_alice_my-project`.
 
+New containers use `--restart=unless-stopped` by default. Docker starts them again
+when the host reboots and Docker starts, while containers manually stopped with
+`docker stop` stay stopped. Set `extra_option="--restart=no"` or another restart
+policy to override the default. Containers created with `--rm` use `no` by
+default. Run `buildenv restart my-project` to recreate an existing project
+container with the current policy.
+
 New containers mount `/tmp` as a writable tmpfs with mode `1777` and execution
 enabled for build tools. Its contents are discarded when the container stops.
 The rootfs `tmp` directory is not mounted or deleted. An explicit `/tmp` mount in

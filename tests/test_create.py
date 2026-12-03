@@ -338,6 +338,29 @@ os.execv("/usr/bin/ln", ["ln"] + sys.argv[1:])
         self.assertEqual((self.projects / "demo").read_text(), "external project")
         self.assertEqual(list(self.projects.glob(".create*")), [])
 
+    def test_new_container_restart_policy_respects_project_options(self):
+        self.assertEqual(self.create().returncode, 0)
+        (self.rootfs() / ".buildenv").touch()
+        project = self.projects / "demo"
+        config = project.read_text()
+        self.env["TEST_NEW_CONTAINER"] = "1"
+
+        for options, expected in [
+            ("", ["--restart=unless-stopped"]),
+            ("--restart=no", ["--restart=unless-stopped", "--restart=no"]),
+            ("--restart always", ["--restart=unless-stopped", "--restart", "always"]),
+            ("--rm", ["--restart=no", "--rm"]),
+            ("--rm=true --rm=false", ["--restart=unless-stopped", "--rm=true", "--rm=false"]),
+        ]:
+            with self.subTest(options=options):
+                project.write_text(config + f'\nextra_option="{options}"\n')
+                self.log.unlink(missing_ok=True)
+                result = self.run_cli(["start", "demo"])
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                run = next(args for args in self.commands() if args[:2] == ["docker", "run"])
+                start = run.index("--name") + 2
+                self.assertEqual(run[start:run.index("--env", start)], expected)
+
     def test_created_paths_remain_single_mount_arguments(self):
         rootfs = self.base / "rootfs with spaces"
         self.assertEqual(self.create(str(rootfs) + "\n").returncode, 0)

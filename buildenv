@@ -38,10 +38,18 @@ function start_container() {
 	# Keep the existing whitespace-separated syntax for optional arguments.
 	local -a options=() run_cmd=()
 	IFS=$' \t\n' read -r -d '' -a options < <(printf '%s\0' "$extra_options")
+	local restart_policy=unless-stopped option
+	# Docker requires restart=no for containers configured for automatic removal.
+	for option in "${options[@]}"; do
+		case "${option,,}" in
+			--rm | --rm=1 | --rm=t | --rm=true) restart_policy=no ;;
+			--rm=0 | --rm=f | --rm=false) restart_policy=unless-stopped ;;
+		esac
+	done
 	# Privileged containers share the host's power controls. Keep the sleep
 	# interface read-only without making systemd's cgroup hierarchy read-only.
 	run_cmd=(docker run -dt --privileged --hostname "$project_name"
-		"$@" --name "$container_name"
+		"$@" --name "$container_name" --restart="$restart_policy"
 		"${options[@]}"
 		--env container=docker
 		--mount type=bind,source=/sys/power,target=/sys/power,readonly
